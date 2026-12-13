@@ -1,28 +1,51 @@
-# Research Proposal — Track A
+# Track A Research Proposal
 
 ## Title
-**Performance Evaluation of Contraction Hierarchies for Shortest-Path Routing in Road Networks**
 
-### 1. Benchmark Paper
-Geisberger, R., Sanders, P., Schultes, D., & Delling, D. (2008). *Contraction Hierarchies: Faster and Simpler Hierarchical Routing in Road Networks*. In **Experimental Algorithms: 7th International Workshop (WEA 2008)**, Lecture Notes in Computer Science, vol. 5038, pp. 319–333. Springer. https://doi.org/10.1007/978-3-540-68552-4_24
+Does batched witness search make contraction hierarchies cheaper to build?
 
-Paper: https://ai.dmi.unibas.ch/research/reading_group/geisberger-et-al-wea2008.pdf  
-Publication record: https://publikationen.bibliothek.kit.edu/en/1000015090
+### 1. Benchmark paper
 
-The paper presents node contraction, shortcut edges, and bidirectional search on upward/downward edges. The KIT publication record lists 647 Scopus citations at the time checked. The paper is a WEA 2008 conference proceeding; its acceptance under the course's venue/recency rule should be confirmed with the instructor.
+Zijin Wan, Xiaojun Dong, Letong Wang, Enzuo Zhu, Yan Gu, and Yihan Sun. *Parallel Contraction Hierarchies Can Be Efficient and Scalable.* Proceedings of the 39th ACM International Conference on Supercomputing (ICS 2025), Salt Lake City, 8–11 June 2025, pages 670–688.
 
-### 2. Result to Reproduce
-Reproduce the central query-speed comparison in **Table 1** on a manageable road-network instance. In the original experiment, the `EVSQL` contraction-hierarchy configuration reports a mean query time of **159 μs**, compared with **802 μs** for the HNR baseline. The original measurements used a Western European road network with 18,029,721 nodes and 42,199,587 directed edges on a 2.0 GHz AMD Opteron system. Our Python measurements will be reported separately and will not be presented as a direct hardware-equivalent reproduction.
+- DOI: https://doi.org/10.1145/3721145.3725744
+- PDF: https://hpcrl.github.io/ICS2025-webpage/program/Proceedings_ICS25/ics25-5.pdf
+- Code and data: https://github.com/ucrparlay/Parallel-Contraction-Hierarchy
 
-### 3. Research Question
-**How do road-network size and graph density affect Contraction Hierarchies preprocessing time and shortest-path query time, compared with Dijkstra's algorithm, in a reproducible Python implementation?**
+ICS is the ACM conference on supercomputing. The authors list this paper as a best-paper finalist. The algorithm, SPoCH, is a parallel construction of contraction hierarchies (Geisberger, Sanders, Schultes, and Delling, WEA 2008). The 2008 paper is the source of the classical algorithm. The 2025 paper is the benchmark, because the course asks for a paper from 2022 onward.
 
-### 4. Data and Compute
-Implement Dijkstra and a simplified, exact Contraction Hierarchies pipeline in Python. Use NetworkX for graph handling, NumPy for data processing, and Matplotlib for plots. Begin with generated weighted graphs and, if feasible, a small OpenStreetMap road-network extract using OSMnx. Experiments will run on a laptop or Google Colab; large-scale replication of the original 18-million-node experiment is outside the project scope.
+### 2. Result to reproduce
 
-### 5. Plan and Fallback
-**By 4 December:** review the paper; implement and test Dijkstra; implement node contraction, witness searches, shortcut storage, and a basic bidirectional CH query on small graphs; validate that CH and Dijkstra return equal distances.
+Table 1, North America road network (87 million vertices, 113 million edges):
 
-**By 18 December:** benchmark multiple graph sizes/densities; measure preprocessing time, query time, settled/visited nodes, and path-distance correctness; produce plots and discuss trade-offs.
+| Method | Preprocessing | Query |
+|---|---:|---:|
+| Dijkstra | — | 7.20 s |
+| RoutingKit (sequential CH) | 2466 s | 79.1 μs |
+| SPoCH (parallel) | 23.1 s | 93.3 μs |
 
-**Fallback:** if full CH preprocessing or real-road data integration proves too time-consuming, evaluate a correct simplified CH implementation on several small synthetic weighted graphs and compare query time and visited-node counts against Dijkstra. Report limitations honestly.
+The abstract reports 11–68× faster construction than the best sequential baseline across 16 graphs, with query time and hierarchy size staying competitive (Figure 4 and Figure 5).
+
+This project does not re-run that C++ experiment on a 96-core machine. It reproduces Algorithms 1–6 in Python and checks the same comparison at laptop scale: construction work, exact distances, and query work.
+
+### 3. Research question
+
+On road-like grids and k-NN graphs, does SPoCH's batched local search reduce the number of witness-path searches relative to classical one-pair contraction as average degree grows, while every query distance stays equal to Dijkstra and the number of vertices a query settles stays in the same range?
+
+### 4. Data and compute
+
+No external dataset. The graphs follow the paper's families at small size:
+
+- four-connected grids, the road-network case
+- directed k-NN graphs, the paper's degree sweep
+- directed chains, the paper's control, where each contraction has only one witness search
+
+Python 3, NumPy, and Matplotlib. No GPU. The full script finishes in a few seconds on a laptop and is the same command in Google Colab. The authors' C++ repository is the reference for the algorithm, not a library this project imports.
+
+### 5. Plan
+
+**By 4 December:** Dijkstra, classical contraction (Algorithm 1), and tests that distances match.
+
+**By 18 December:** SPoCH local search (Algorithms 2–6), the degree sweep, figures, and a 4–6 page IEEE writeup of the measured results. The code, tests, and `results/summary.md` in this repository are that experimental record.
+
+**Fallback:** If batched contraction cannot be shown to preserve distances, report only classical contraction against Dijkstra. The tests require a mismatch count of zero before a configuration is discussed as a hierarchy.

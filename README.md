@@ -1,96 +1,73 @@
-# Contraction Hierarchies Research
+# Contraction hierarchies, and what SPoCH changes
 
-A Python research implementation and experimental evaluation of **Contraction Hierarchies (CH)** for shortest-path queries in weighted road-network graphs.
+A Python research project on [Parallel Contraction Hierarchies Can Be Efficient and Scalable](https://doi.org/10.1145/3721145.3725744) (Wan, Dong, Wang, Zhu, Gu, and Sun, ICS 2025).
 
-This project is based on the foundational paper:
+Contraction hierarchies preprocess a road network so that a later shortest-path query only walks *up* the hierarchy. Building that hierarchy is the expensive part. The classical algorithm runs a Dijkstra witness search for every pair of neighbors of the vertex it contracts. SPoCH batches those searches: one Dijkstra per source, reused for every affected neighbor, with memoized distances and deletion of edges that are no longer shortest.
 
-> Robert Geisberger, Peter Sanders, Dominik Schultes, and Daniel Delling.  
-> *Contraction Hierarchies: Faster and Simpler Hierarchical Routing in Road Networks.*  
-> 7th International Workshop on Experimental Algorithms (WEA 2008), LNCS 5038, pp. 319–333.  
-> https://doi.org/10.1007/978-3-540-68552-4_24
+The authors' implementation is C++ with ParlayLib, and Table 1 of the paper is a North America road graph with 87 million vertices: SPoCH builds the hierarchy in 23.1 seconds, RoutingKit in 2466 seconds, and a SPoCH query averages 93.3 microseconds against Dijkstra's 7.20 seconds. This repository does not repeat that run. It implements the same algorithms on grids, k-NN graphs, and chains, and checks three things the paper claims:
 
-**Paper:** [PDF](https://ai.dmi.unibas.ch/research/reading_group/geisberger-et-al-wea2008.pdf)  
-**Publication record:** [Karlsruhe Institute of Technology](https://publikationen.bibliothek.kit.edu/en/1000015090)
+1. Batched local search performs fewer witness searches than one search per neighbor pair.
+2. Distances stay identical to Dijkstra.
+3. Query work stays well below a point-to-point Dijkstra search, except on chains, where there is nothing to batch.
 
-> Academic note: this is a 2008 conference paper. Its suitability under the course's benchmark-paper venue/recency criteria should be confirmed with the instructor.
+The classical builder here is Algorithm 1 with edge difference as the score. It is not RoutingKit. Query comparisons below are against that builder and against Dijkstra, not against the C++ systems in Table 4.
 
-## Research Objective
-
-The project will implement and evaluate Contraction Hierarchies and compare its shortest-path query performance with Dijkstra's algorithm. It will investigate how graph size and density influence preprocessing cost and query efficiency.
-
-### Research Question
-
-**How do road-network size and graph density affect Contraction Hierarchies preprocessing time and shortest-path query time, compared with Dijkstra's algorithm, in a reproducible Python implementation?**
-
-## Planned Work
-
-1. Implement Dijkstra's shortest-path algorithm as a baseline.
-2. Implement Contraction Hierarchies preprocessing, including node ordering, witness searches, and shortcut creation.
-3. Implement bidirectional CH queries and reconstruct the resulting shortest path.
-4. Validate CH path distances against Dijkstra on test graphs.
-5. Benchmark multiple graph sizes and densities.
-6. Analyze preprocessing time, query time, visited nodes, and path correctness.
-
-## Evaluation Metrics
-
-| Metric | What it measures |
-|---|---|
-| Preprocessing time | Time required to build the hierarchy |
-| Query time | Time required to answer a shortest-path query |
-| Visited/settled nodes | Search effort during a query |
-| Path distance | Whether the returned path has the correct shortest distance |
-| Memory usage | Memory required by the graph and hierarchy (if practical to measure) |
-
-The original paper's measurements will be treated as published reference results. Experiments run in this project will be reported separately because hardware, implementation language, and graph sizes may differ.
-
-## Tools and Environment
-
-- **Python** — implementation
-- **NetworkX** — graph construction and validation
-- **NumPy** — numerical and experimental utilities
-- **Matplotlib** — plots and result visualization
-- **Google Colab or a local Python environment** — execution
-
-The initial experiments will use manageable synthetic weighted graphs. A small OpenStreetMap road-network extract may be added if time and compute allow.
-
-## Repository Structure
+## Layout
 
 ```text
-contraction-hierarchies-research/
-├── PROPOSAL.md
-├── README.md
-├── requirements.txt
-├── notebooks/
-│   ├── 01_dijkstra.ipynb
-│   ├── 02_contraction_hierarchies.ipynb
-│   └── 03_performance_analysis.ipynb
-├── src/
-│   ├── dijkstra.py
-│   ├── contraction.py
-│   ├── query.py
-│   └── evaluation.py
-├── data/
-└── results/
-    ├── figures/
-    └── tables/
+PROPOSAL.md                 one-page Track A proposal
+src/chresearch/search.py    witness search and point-to-point Dijkstra
+src/chresearch/classical.py Algorithm 1
+src/chresearch/spoch.py     Algorithms 2–6, run sequentially
+src/chresearch/experiment.py  grids, k-NN degree sweep, chain control
+results/summary.md          measured table
+results/figures/            plots written by the experiment
 ```
 
-*This is the planned structure; files and modules will be added as implementation progresses.*
+## Run it
 
-## Project Timeline
+```bash
+python3 -m pip install -r requirements.txt
+PYTHONPATH=src python3 -m pytest
+PYTHONPATH=src python3 -m chresearch
+PYTHONPATH=src python3 -m chresearch.experiment
+```
 
-- **By 4 December:** Study the benchmark paper; implement and test Dijkstra; develop an initial CH preprocessing and query implementation on small graphs; verify distance correctness.
-- **By 18 December:** Run experiments across graph sizes and densities; collect metrics; generate plots; analyze findings and document limitations.
+The demo prints one query on a five-vertex graph. The shortest path from 0 to 4 is `0 → 2 → 1 → 3 → 4` with distance 10, and both hierarchies return that path.
 
-## Reproducibility
+`pytest` checks both builders against Dijkstra, including a witness search that is allowed to settle only one vertex. A short search adds extra shortcuts. It must not change any distance.
 
-Experiments will use documented graph-generation settings, fixed random seeds where applicable, and repeatable source code. No performance results will be claimed until they have been generated by the project's own code.
+## What the runs show
+
+From `results/summary.md`, on a 24×24 grid (576 vertices), classical contraction used 34,416 witness searches and SPoCH used 2,981, about 11.5× fewer. A query settled 188 vertices with the classical hierarchy, 66 with SPoCH, and 291 with Dijkstra. All 40 checked distances matched.
+
+On 80-vertex k-NN graphs the gap grows with degree, which is the paper's reason for including k-NN inputs. At out-degree 12, classical contraction used 59,229 searches and SPoCH used 279. Mean query cost stayed almost the same (30.2 vertices settled versus 29.6).
+
+Directed chains are the control. Each vertex has a single in-neighbor, so the two builders run the same number of searches, and the hierarchy does not beat Dijkstra. That is the expected case: batching only helps when many witness searches share a source.
+
+Figures:
+
+- `results/figures/grid_work.png` — construction searches and query cost as the grid grows
+- `results/figures/knn_search_ratio.png` — how the search reduction scales with degree
+- `results/figures/grid_rank.png` — contraction rank on an 8×8 grid, with one unpacked route drawn on top
+
+Re-running the experiment overwrites the table and the figures. The mismatch column has to stay at zero.
+
+## Algorithm map
+
+| Paper | Code |
+|---|---|
+| Algorithm 1, classical construction | `build_classical` |
+| Algorithm 3, local search with batching, memoization, and pruning | `_local_search`, `_prune` |
+| Algorithm 4, edge-difference score | `_rescore` |
+| Algorithm 5, independent set of local score minima | `_select` |
+| Algorithm 6, contract that set and record the next witness sources | `_contract` |
+| Section 5, upward bidirectional query | `ContractionHierarchy.query` |
+
+Witness distances are upper bounds. The overlay never lengthens a shortest path, because a vertex is removed only after shortcuts replace the paths through it, and an edge is deleted only when a strictly shorter path is already known. A missing or infinite witness adds the shortcut, which is the paper's rule when a search stops early.
 
 ## References
 
-1. Geisberger, R., Sanders, P., Schultes, D., & Delling, D. (2008). *Contraction Hierarchies: Faster and Simpler Hierarchical Routing in Road Networks*. WEA 2008, LNCS 5038, 319–333. https://doi.org/10.1007/978-3-540-68552-4_24
-
----
-
-**Status:** Research setup and proposal  
-**Track:** A — Research
+- Wan et al., ICS 2025. https://doi.org/10.1145/3721145.3725744
+- Authors' code: https://github.com/ucrparlay/Parallel-Contraction-Hierarchy
+- Geisberger, Sanders, Schultes, and Delling. Contraction Hierarchies: Faster and Simpler Hierarchical Routing in Road Networks. WEA 2008. https://doi.org/10.1007/978-3-540-68552-4_24
