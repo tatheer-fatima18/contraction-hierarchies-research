@@ -8,14 +8,16 @@ and the three LocalSearch techniques that also cut sequential work:
 - memoization: reuse a distance that is still a valid upper bound
 - pruning: drop an overlay edge that is strictly longer than a known path
 
-Python runs the independent-set step sequentially. The measured quantity is
-therefore the algorithmic work (witness searches and construction time), not
-the 96-core speedups in Table 4.
+The expensive work in each round is the witness search. With `workers=1`
+those searches run in this process. With `workers>1` the sources are split
+across a process pool from the standard library. Shortcut insertion stays
+in the parent process, so two workers cannot write the same overlay edge.
 """
 
 from __future__ import annotations
 
 import time
+from concurrent.futures import ProcessPoolExecutor
 
 from chresearch.graph import DiGraph
 from chresearch.hierarchy import INF, BuildStats, ContractionHierarchy, shortcut_needed
@@ -37,8 +39,14 @@ def _select(graph: DiGraph, score: dict[int, int]) -> list[int]:
     return chosen
 
 
-def build_spoch(graph: DiGraph, theta: int | None = None) -> ContractionHierarchy:
-    """Build a contraction hierarchy by Algorithms 2–6."""
+def build_spoch(graph: DiGraph, theta: int | None = None, workers: int = 1) -> ContractionHierarchy:
+    """Build a contraction hierarchy by Algorithms 2–6.
+
+    `workers` is the size of the process pool used for witness searches.
+    One worker keeps the search in this process and avoids pool startup.
+    """
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
     started = time.perf_counter()
     overlay = graph.copy()
     search = WitnessSearch(graph.n)
@@ -56,30 +64,39 @@ def build_spoch(graph: DiGraph, theta: int | None = None) -> ContractionHierarch
     shortcuts_added = 0
     edges_pruned = 0
     rounds = 0
+    pool: ProcessPoolExecutor | None = None
 
-    while overlay.alive_count:
-        rounds += 1
-        if rounds > graph.n + 1:
-            raise RuntimeError("SPoCH did not contract a vertex")
-        witness_searches += _local_search(overlay, sources, affected, memo, search, theta)
-        edges_pruned += _prune(overlay, sources, memo)
-        _rescore(overlay, affected, memo, score)
-        chosen = _select(overlay, score)
-        if not chosen:
-            chosen = [min(overlay.vertices(), key=lambda vertex: (score[vertex], vertex))]
-        added, sources, affected = _contract(
-            overlay,
-            chosen,
-            memo,
-            score,
-            up_fwd,
-            up_bwd,
-            edge_via,
-            level_of,
-            score_at_contraction,
-            rounds - 1,
-        )
-        shortcuts_added += added
+    try:
+        if workers > 1:
+            pool = ProcessPoolExecutor(max_workers=workers)
+        while overlay.alive_count:
+            rounds += 1
+            if rounds > graph.n + 1:
+                raise RuntimeError("SPoCH did not contract a vertex")
+            witness_searches += _local_search(
+                overlay, sources, affected, memo, search, theta, pool, workers
+            )
+            edges_pruned += _prune(overlay, sources, memo)
+            _rescore(overlay, affected, memo, score)
+            chosen = _select(overlay, score)
+            if not chosen:
+                chosen = [min(overlay.vertices(), key=lambda vertex: (score[vertex], vertex))]
+            added, sources, affected = _contract(
+                overlay,
+                chosen,
+                memo,
+                score,
+                up_fwd,
+                up_bwd,
+                edge_via,
+                level_of,
+                score_at_contraction,
+                rounds - 1,
+            )
+            shortcuts_added += added
+    finally:
+        if pool is not None:
+            pool.shutdown()
 
     order = sorted(
         range(graph.n),
@@ -98,21 +115,20 @@ def build_spoch(graph: DiGraph, theta: int | None = None) -> ContractionHierarch
         ch_edges=sum(len(edges) for edges in up_fwd) + sum(len(edges) for edges in up_bwd),
         theta=theta,
         levels=rounds,
+        workers=workers,
     )
     return ContractionHierarchy(graph.n, up_fwd, up_bwd, rank, edge_via, stats, order)
 
 
-def _local_search(
+def _witness_jobs(
     graph: DiGraph,
     sources: set[int],
     affected: set[int],
     memo: dict[tuple[int, int], float],
-    search: WitnessSearch,
-    theta: int | None,
-) -> int:
-    """Algorithm 3, without the parallel-for. Returns the number of searches."""
-    searches = 0
-    for source in list(sources):
+) -> list[tuple[int, tuple[int, ...]]]:
+    """Sources that still need a witness search, and the targets of each search."""
+    jobs: list[tuple[int, tuple[int, ...]]] = []
+    for source in sources:
         if not graph.alive[source]:
             continue
         targets: set[int] = set()
@@ -126,12 +142,72 @@ def _local_search(
                 if known is not None and known < INF:
                     continue
                 targets.add(target)
-        if not targets:
-            continue
-        found, _settled = search.distances(graph, source, targets, theta)
-        searches += 1
+        if targets:
+            jobs.append((source, tuple(sorted(targets))))
+    jobs.sort()
+    return jobs
+
+
+def _apply_search(
+    memo: dict[tuple[int, int], float],
+    source: int,
+    targets: tuple[int, ...],
+    found: dict[int, float],
+) -> None:
+    for target in targets:
+        memo[(source, target)] = found.get(target, INF)
+
+
+def _split_jobs(
+    jobs: list[tuple[int, tuple[int, ...]]], workers: int
+) -> list[list[tuple[int, tuple[int, ...]]]]:
+    workers = min(workers, len(jobs))
+    chunks: list[list[tuple[int, tuple[int, ...]]]] = [[] for _ in range(workers)]
+    for index, job in enumerate(jobs):
+        chunks[index % workers].append(job)
+    return [chunk for chunk in chunks if chunk]
+
+
+def _search_chunk(
+    payload: tuple[DiGraph, list[tuple[int, tuple[int, ...]]], int | None],
+) -> tuple[list[tuple[int, int, float]], int]:
+    """Run one worker's witness searches. Must stay importable for process spawn."""
+    graph, jobs, theta = payload
+    search = WitnessSearch(graph.n)
+    updates: list[tuple[int, int, float]] = []
+    for source, targets in jobs:
+        found, _settled = search.distances(graph, source, set(targets), theta)
         for target in targets:
-            memo[(source, target)] = found.get(target, INF)
+            updates.append((source, target, found.get(target, INF)))
+    return updates, len(jobs)
+
+
+def _local_search(
+    graph: DiGraph,
+    sources: set[int],
+    affected: set[int],
+    memo: dict[tuple[int, int], float],
+    search: WitnessSearch,
+    theta: int | None,
+    pool: ProcessPoolExecutor | None,
+    workers: int,
+) -> int:
+    """Algorithm 3. Returns the number of witness searches."""
+    jobs = _witness_jobs(graph, sources, affected, memo)
+    if not jobs:
+        return 0
+    if pool is None or workers == 1 or len(jobs) == 1:
+        for source, targets in jobs:
+            found, _settled = search.distances(graph, source, set(targets), theta)
+            _apply_search(memo, source, targets, found)
+        return len(jobs)
+
+    searches = 0
+    payloads = [(graph, chunk, theta) for chunk in _split_jobs(jobs, workers)]
+    for updates, used in pool.map(_search_chunk, payloads):
+        searches += used
+        for source, target, distance in updates:
+            memo[(source, target)] = distance
     return searches
 
 

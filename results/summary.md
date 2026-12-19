@@ -26,3 +26,40 @@ Settled columns are the mean over the reachable pairs among 40 random s-t querie
 Chain graphs are a control: each vertex has one in-neighbor, so batching
 has nothing to merge and the search counts match. Query work on a chain
 stays about the same as Dijkstra, because that hierarchy adds no shortcuts.
+
+## Worker sweep
+
+Each preprocessing time is the median of three builds. Speedup is the
+one-worker time divided by that worker count's time. Query time and
+settled vertices come from the same hierarchy. Distances were checked
+against Dijkstra for every worker count.
+
+| Graph | Workers | Build (s) | Speedup | Searches | Shortcuts | Query settled | Query (μs) | Mismatches |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 16x16 grid | 1 | 0.028 | 1.00× | 1163 | 876 | 37.6 | 98.6 | 0 |
+| 16x16 grid | 2 | 0.104 | 0.27× | 1163 | 876 | 37.6 | 95.0 | 0 |
+| 16x16 grid | 4 | 0.102 | 0.27× | 1163 | 876 | 37.6 | 94.9 | 0 |
+| 16x16 grid | 8 | 0.139 | 0.20× | 1163 | 876 | 37.6 | 94.2 | 0 |
+| 24x24 grid | 1 | 0.080 | 1.00× | 2981 | 2216 | 69.5 | 207.9 | 0 |
+| 24x24 grid | 2 | 0.146 | 0.55× | 2981 | 2216 | 69.5 | 216.3 | 0 |
+| 24x24 grid | 4 | 0.142 | 0.56× | 2981 | 2216 | 69.5 | 222.1 | 0 |
+| 24x24 grid | 8 | 0.185 | 0.43× | 2981 | 2216 | 69.5 | 210.0 | 0 |
+| 32x32 grid | 1 | 0.170 | 1.00× | 5499 | 4608 | 100.2 | 383.1 | 0 |
+| 32x32 grid | 2 | 0.213 | 0.80× | 5499 | 4608 | 100.2 | 392.6 | 0 |
+| 32x32 grid | 4 | 0.204 | 0.83× | 5499 | 4608 | 100.2 | 391.5 | 0 |
+| 32x32 grid | 8 | 0.251 | 0.68× | 5499 | 4608 | 100.2 | 381.8 | 0 |
+| 40x40 grid | 1 | 0.342 | 1.00× | 9320 | 7898 | 111.8 | 535.9 | 0 |
+| 40x40 grid | 2 | 0.349 | 0.98× | 9320 | 7898 | 111.8 | 502.9 | 0 |
+| 40x40 grid | 4 | 0.323 | 1.06× | 9320 | 7898 | 111.8 | 540.1 | 0 |
+| 40x40 grid | 8 | 0.382 | 0.90× | 9320 | 7898 | 111.8 | 524.1 | 0 |
+| 48x48 grid | 1 | 0.524 | 1.00× | 13435 | 11342 | 156.0 | 897.7 | 0 |
+| 48x48 grid | 2 | 0.497 | 1.05× | 13435 | 11342 | 156.0 | 907.4 | 0 |
+| 48x48 grid | 4 | 0.448 | 1.17× | 13435 | 11342 | 156.0 | 930.0 | 0 |
+| 48x48 grid | 8 | 0.527 | 0.99× | 13435 | 11342 | 156.0 | 899.2 | 0 |
+| 64x64 grid | 1 | 1.108 | 1.00× | 25053 | 21154 | 244.3 | 1766.7 | 0 |
+| 64x64 grid | 2 | 1.001 | 1.11× | 25053 | 21154 | 244.3 | 1595.0 | 0 |
+| 64x64 grid | 4 | 0.926 | 1.20× | 25053 | 21154 | 244.3 | 1739.6 | 0 |
+| 64x64 grid | 8 | 1.048 | 1.06× | 25053 | 21154 | 244.3 | 1679.8 | 0 |
+
+The largest speedup from extra workers is 1.20× on the 64x64 grid with 4 workers.
+On the 16x16 grid, extra workers stay at or below 0.27×, so process startup and pickling cost more than they save.

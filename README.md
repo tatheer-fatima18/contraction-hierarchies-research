@@ -15,9 +15,12 @@ How does contracting an independent set of vertices in parallel, instead of one 
 1. Dijkstra, as the distance baseline.
 2. Sequential contraction hierarchies: node order, witness search, shortcuts, and an upward query.
 3. SPoCH contraction: an independent set of vertices per round, with batched witness search.
-4. A check that every reported distance matches Dijkstra.
+4. A process-pool version of that witness search, with a sweep over the number of workers.
+5. A check that every reported distance matches Dijkstra.
 
-Python runs the independent-set step sequentially. The measured quantities are preprocessing time, witness searches, shortcuts, query time, settled vertices, and correctness. The authors' 96-core speedups are the reference, not a result this code claims.
+The expensive work in each round is the witness search. With one worker those searches stay in the parent process. With more workers the sources are split across processes from the Python standard library. Shortcut insertion stays in the parent process. Query cost does not depend on the worker count, because every worker count builds a hierarchy whose distances match Dijkstra.
+
+Measurements: preprocessing time, query time, shortcuts created, vertices settled, witness searches, and correctness. The extension is when extra workers help, and when process overhead is larger than the saving. The authors' 96-core speedups are the reference, not a result this code claims.
 
 ## Layout
 
@@ -26,7 +29,7 @@ PROPOSAL.md
 README.md
 requirements.txt
 pyproject.toml
-src/chresearch/     Dijkstra, sequential CH, and SPoCH
+src/chresearch/     Dijkstra, sequential CH, SPoCH, and the worker sweep
 tests/              distance checks against Dijkstra
 results/            tables, figures, and the measured summary
 ```
@@ -40,7 +43,24 @@ PYTHONPATH=src python3 -m chresearch
 PYTHONPATH=src python3 -m chresearch.experiment
 ```
 
-`python3 -m chresearch` prints one query on the small example graph. `python3 -m chresearch.experiment` rebuilds `results/`. Experiments use generated grids, k-NN graphs, and chains. No download is required. Results are written by the experiment code and are not filled in by hand.
+`python3 -m chresearch` prints one query on the small example graph. `python3 -m chresearch.experiment` rebuilds `results/`, including `results/tables/workers.csv` and `results/figures/worker_speedup.png`. Experiments use generated grids, k-NN graphs, and chains. No download is required. Results are written by the experiment code and are not filled in by hand.
+
+On macOS, a parallel build has to start from a guarded main module, which is how `python3 -m chresearch.experiment` is written. That is the usual multiprocessing rule for process spawn. Matplotlib is imported only when figures are written, so worker processes do not reload it.
+
+## What the runs show
+
+From `results/summary.md`, every checked distance matched Dijkstra, including every worker count.
+
+On a 24×24 grid, classical contraction used 34,416 witness searches and SPoCH used 2,981. A query settled 188.3 vertices with the classical hierarchy, 65.6 with SPoCH, and 291.4 with Dijkstra.
+
+The worker sweep uses grids from 16×16 to 64×64 and 1, 2, 4, and 8 processes. Query settled counts stay the same when the worker count changes. Preprocessing time does not. On the 16×16 grid, extra workers stay at or below 0.27× the one-worker time. On the 64×64 grid, 4 workers reach 1.20×, and 8 workers fall back to 1.06×. Process startup and pickling remove the gain on the smaller graphs.
+
+Figures:
+
+- `results/figures/grid_work.png` — construction searches and query cost as the grid grows
+- `results/figures/knn_search_ratio.png` — how the search reduction scales with degree
+- `results/figures/grid_rank.png` — contraction rank on an 8×8 grid, with one unpacked route drawn on top
+- `results/figures/worker_speedup.png` — preprocessing time and speedup against worker count
 
 ## References
 

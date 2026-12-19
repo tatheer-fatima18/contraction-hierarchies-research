@@ -26,6 +26,7 @@ class BuildStats:
     ch_edges: int
     theta: int | None
     levels: int = 0
+    workers: int = 1
 
 
 @dataclass

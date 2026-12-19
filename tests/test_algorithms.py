@@ -29,6 +29,7 @@ def _assert_matches(graph: DiGraph, queries: list[tuple[int, int]], theta: int |
     hierarchies = [
         build_classical(graph, theta=theta),
         build_spoch(graph, theta=theta),
+        build_spoch(graph, theta=theta, workers=2),
     ]
     for source, target in queries:
         distances, _parent, _settled = dijkstra(graph, source)
@@ -89,3 +90,24 @@ def test_spoch_uses_fewer_witness_searches_than_pairwise_contraction():
     spoch = build_spoch(graph)
     assert spoch.stats.witness_searches < classical.stats.witness_searches
     assert spoch.stats.rounds < graph.n
+
+
+def test_parallel_spoch_matches_sequential_distances_and_search_count():
+    graph = grid_road(8, seed=1)
+    sequential = build_spoch(graph, workers=1)
+    parallel = build_spoch(graph, workers=2)
+    assert parallel.stats.workers == 2
+    assert parallel.stats.witness_searches == sequential.stats.witness_searches
+    queries = [(0, graph.n - 1), (3, 20), (8, 40), (14, 2)]
+    for source, target in queries:
+        left = sequential.query(source, target)
+        right = parallel.query(source, target)
+        assert left.distance == right.distance
+        distances, _parent, _settled = dijkstra(graph, source)
+        assert right.distance == distances[target]
+
+
+def test_workers_must_be_positive():
+    graph = example_graph()
+    with pytest.raises(ValueError):
+        build_spoch(graph, workers=0)

@@ -1,24 +1,26 @@
 """Run the laptop-scale comparison and write tables and figures.
 
 The benchmark paper reports C++ construction times on graphs with millions
-of vertices (Table 1 and Table 4). This script asks the same question on
-graphs that fit a Python witness search: does batched local search build
-an exact hierarchy with less witness-search work than pairwise contraction,
-and do the resulting queries settle fewer vertices than Dijkstra?
+of vertices (Table 1 and Table 4). This script asks two laptop-scale
+questions:
+
+1. Does batched local search build an exact hierarchy with less
+   witness-search work than pairwise contraction, and do the resulting
+   queries settle fewer vertices than Dijkstra?
+2. When the witness searches of one contraction round run on several
+   worker processes, does preprocessing get faster as graph size and the
+   number of workers change, or does process overhead remove the gain?
 """
 
 from __future__ import annotations
 
 import csv
+import os
 import random
+import statistics
 import time
 from dataclasses import dataclass
 from pathlib import Path
-
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 from chresearch.classical import build_classical
 from chresearch.generate import directed_chain, grid_road, knn_graph
@@ -31,6 +33,8 @@ ROOT = Path(__file__).resolve().parents[2]
 TABLES = ROOT / "results" / "tables"
 FIGURES = ROOT / "results" / "figures"
 QUERY_COUNT = 40
+TIMING_REPEATS = 3
+WORKER_GRID_WIDTHS = (16, 24, 32, 40, 48, 64)
 
 
 @dataclass
@@ -52,6 +56,31 @@ class Row:
     mean_query_us: float
     dijkstra_settled: float
     dijkstra_query_us: float
+
+
+@dataclass
+class WorkerRow:
+    label: str
+    vertices: int
+    edges: int
+    width: int
+    workers: int
+    build_seconds: float
+    speedup: float
+    witness_searches: int
+    shortcuts: int
+    mismatches: int
+    mean_settled: float
+    mean_query_us: float
+
+
+def worker_counts() -> list[int]:
+    """1, 2, 4, and the machine's CPU count when that adds a larger size."""
+    counts = [1, 2, 4]
+    cpus = os.cpu_count() or 1
+    if cpus not in counts and cpus > 1:
+        counts.append(cpus)
+    return counts
 
 
 def _queries(graph: DiGraph, seed: int) -> list[tuple[int, int]]:
@@ -80,6 +109,17 @@ def _evaluate(graph: DiGraph, hierarchy: ContractionHierarchy, queries: list[tup
     mean_settled = sum(settled) / len(settled) if settled else 0
     mean_base = sum(base_settled) / len(base_settled) if base_settled else 0
     return mismatches, mean_settled, query_us, mean_base, base_us
+
+
+def _median_build(graph: DiGraph, workers: int) -> tuple[ContractionHierarchy, float]:
+    times: list[float] = []
+    hierarchy: ContractionHierarchy | None = None
+    for _ in range(TIMING_REPEATS):
+        started = time.perf_counter()
+        hierarchy = build_spoch(graph, workers=workers)
+        times.append(time.perf_counter() - started)
+    assert hierarchy is not None
+    return hierarchy, statistics.median(times)
 
 
 def _run_graph(family: str, label: str, parameter: int, graph: DiGraph, seed: int) -> list[Row]:
@@ -132,11 +172,63 @@ def collect() -> list[Row]:
     return rows
 
 
+def collect_workers() -> list[WorkerRow]:
+    rows: list[WorkerRow] = []
+    counts = worker_counts()
+    # Start each pool size once before the timed sweep so import and spawn
+    # cost is not charged only to the first measured graph.
+    warmup = grid_road(8, seed=1)
+    for workers in counts:
+        build_spoch(warmup, workers=workers)
+    for width in WORKER_GRID_WIDTHS:
+        graph = grid_road(width, seed=1)
+        queries = _queries(graph, seed=100 + width)
+        baseline = 0.0
+        for workers in counts:
+            hierarchy, seconds = _median_build(graph, workers)
+            if workers == 1:
+                baseline = seconds
+            mismatches, mean_settled, query_us, _base_settled, _base_us = _evaluate(graph, hierarchy, queries)
+            speedup = baseline / seconds if seconds else 0.0
+            rows.append(
+                WorkerRow(
+                    label=f"{width}x{width} grid",
+                    vertices=graph.n,
+                    edges=graph.edge_count(),
+                    width=width,
+                    workers=workers,
+                    build_seconds=seconds,
+                    speedup=speedup,
+                    witness_searches=hierarchy.stats.witness_searches,
+                    shortcuts=hierarchy.stats.shortcuts_added,
+                    mismatches=mismatches,
+                    mean_settled=mean_settled,
+                    mean_query_us=query_us,
+                )
+            )
+            print(
+                f"{width}x{width} grid     workers={workers:<2} "
+                f"build {seconds:6.3f}s  speedup {speedup:4.2f}  "
+                f"mismatches {mismatches}"
+            )
+    return rows
+
+
 def write_csv(rows: list[Row]) -> None:
     TABLES.mkdir(parents=True, exist_ok=True)
     path = TABLES / "runs.csv"
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(Row.__dataclass_fields__))
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row.__dict__)
+
+
+def write_worker_csv(rows: list[WorkerRow]) -> None:
+    TABLES.mkdir(parents=True, exist_ok=True)
+    path = TABLES / "workers.csv"
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(WorkerRow.__dataclass_fields__))
         writer.writeheader()
         for row in rows:
             writer.writerow(row.__dict__)
@@ -151,7 +243,17 @@ def _pair(rows: list[Row], family: str) -> list[tuple[Row, Row]]:
     return [(item["classical"], item["spoch"]) for item in grouped.values()]
 
 
-def write_figures(rows: list[Row]) -> None:
+def _pyplot():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    return plt
+
+
+def write_figures(rows: list[Row], worker_rows: list[WorkerRow]) -> None:
+    plt = _pyplot()
     FIGURES.mkdir(parents=True, exist_ok=True)
     grids = _pair(rows, "grid")
     knns = _pair(rows, "knn")
@@ -188,9 +290,47 @@ def write_figures(rows: list[Row]) -> None:
     plt.close(figure)
 
     _draw_rank_map()
+    _draw_worker_figures(worker_rows)
+
+
+def _draw_worker_figures(rows: list[WorkerRow]) -> None:
+    plt = _pyplot()
+    widths = sorted({row.width for row in rows})
+    counts = sorted({row.workers for row in rows})
+    figure, axes = plt.subplots(1, 2, figsize=(9.2, 3.8))
+    for width in widths:
+        series = [row for row in rows if row.width == width]
+        series.sort(key=lambda row: row.workers)
+        axes[0].plot(
+            [row.workers for row in series],
+            [row.build_seconds for row in series],
+            "o-",
+            label=f"{width}×{width}",
+        )
+        axes[1].plot(
+            [row.workers for row in series],
+            [row.speedup for row in series],
+            "o-",
+            label=f"{width}×{width}",
+        )
+    axes[0].set_xlabel("Worker processes")
+    axes[0].set_ylabel("Median preprocessing time (s)")
+    axes[0].set_title("Build time against worker count")
+    axes[0].set_xticks(counts)
+    axes[0].legend(frameon=False, fontsize=7, ncol=2)
+    axes[1].axhline(1.0, color="#666666", linewidth=1)
+    axes[1].set_xlabel("Worker processes")
+    axes[1].set_ylabel("Speedup against 1 worker")
+    axes[1].set_title("Speedup against sequential SPoCH")
+    axes[1].set_xticks(counts)
+    axes[1].legend(frameon=False, fontsize=7, ncol=2)
+    figure.tight_layout()
+    figure.savefig(FIGURES / "worker_speedup.png", dpi=160)
+    plt.close(figure)
 
 
 def _draw_rank_map() -> None:
+    plt = _pyplot()
     width = 8
     graph = grid_road(width, seed=1)
     hierarchy = build_spoch(graph)
@@ -213,7 +353,7 @@ def _draw_rank_map() -> None:
     plt.close(figure)
 
 
-def write_summary(rows: list[Row]) -> None:
+def write_summary(rows: list[Row], worker_rows: list[WorkerRow]) -> None:
     lines = [
         "# Measured results",
         "",
@@ -244,6 +384,35 @@ def write_summary(rows: list[Row]) -> None:
             "has nothing to merge and the search counts match. Query work on a chain",
             "stays about the same as Dijkstra, because that hierarchy adds no shortcuts.",
             "",
+            "## Worker sweep",
+            "",
+            "Each preprocessing time is the median of three builds. Speedup is the",
+            "one-worker time divided by that worker count's time. Query time and",
+            "settled vertices come from the same hierarchy. Distances were checked",
+            "against Dijkstra for every worker count.",
+            "",
+            "| Graph | Workers | Build (s) | Speedup | Searches | Shortcuts | Query settled | Query (μs) | Mismatches |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for row in worker_rows:
+        lines.append(
+            f"| {row.label} | {row.workers} | {row.build_seconds:.3f} | {row.speedup:.2f}× | "
+            f"{row.witness_searches} | {row.shortcuts} | {row.mean_settled:.1f} | "
+            f"{row.mean_query_us:.1f} | {row.mismatches} |"
+        )
+    extra = [row for row in worker_rows if row.workers > 1]
+    best = max(extra, key=lambda row: row.speedup)
+    small = [row for row in extra if row.width == min(WORKER_GRID_WIDTHS)]
+    small_best = max(small, key=lambda row: row.speedup)
+    lines.extend(
+        [
+            "",
+            f"The largest speedup from extra workers is {best.speedup:.2f}× on the {best.label} "
+            f"with {best.workers} workers.",
+            f"On the {small_best.label}, extra workers stay at or below "
+            f"{small_best.speedup:.2f}×, so process startup and pickling cost more than they save.",
+            "",
         ]
     )
     path = ROOT / "results" / "summary.md"
@@ -252,11 +421,14 @@ def write_summary(rows: list[Row]) -> None:
 
 def main() -> None:
     rows = collect()
+    worker_rows = collect_workers()
     write_csv(rows)
-    write_figures(rows)
-    write_summary(rows)
-    mismatches = sum(row.mismatches for row in rows)
+    write_worker_csv(worker_rows)
+    write_figures(rows, worker_rows)
+    write_summary(rows, worker_rows)
+    mismatches = sum(row.mismatches for row in rows) + sum(row.mismatches for row in worker_rows)
     print(f"Wrote {TABLES / 'runs.csv'}")
+    print(f"Wrote {TABLES / 'workers.csv'}")
     print(f"Total distance mismatches: {mismatches}")
 
 

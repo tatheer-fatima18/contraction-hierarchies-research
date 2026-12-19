@@ -14,8 +14,10 @@ def main() -> None:
     distances, _parent, settled = dijkstra(graph, source)
     classical = build_classical(graph)
     spoch = build_spoch(graph)
+    parallel = build_spoch(graph, workers=2)
     classical_query = classical.query(source, target)
     spoch_query = spoch.query(source, target)
+    parallel_query = parallel.query(source, target)
     print("Example road: vertices 0..4, query 0 -> 4")
     print(f"Dijkstra distance {distances[target]:.0f} after settling {settled} vertices")
     print(
@@ -28,6 +30,10 @@ def main() -> None:
         f"path {spoch_query.path}, settled {spoch_query.settled}, "
         f"build witness searches {spoch.stats.witness_searches}, "
         f"rounds {spoch.stats.rounds}"
+    )
+    print(
+        f"SPoCH with 2 workers distance {parallel_query.distance:.0f}, "
+        f"path {parallel_query.path}, settled {parallel_query.settled}"
     )
 
 
