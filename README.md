@@ -14,10 +14,10 @@ How does contracting an independent set of vertices in parallel, instead of one 
 
 1. Dijkstra, as the distance baseline.
 2. Sequential contraction hierarchies: node order, witness search, shortcuts, and an upward query.
-3. Parallel contraction of an independent set, with a sweep over the number of workers.
+3. SPoCH contraction: an independent set of vertices per round, with batched witness search.
 4. A check that every reported distance matches Dijkstra.
 
-Measurements: preprocessing time, query time, shortcuts created, vertices settled, and correctness. The extension is when extra workers help, and when the process overhead is larger than the saving.
+Python runs the independent-set step sequentially. The measured quantities are preprocessing time, witness searches, shortcuts, query time, settled vertices, and correctness. The authors' 96-core speedups are the reference, not a result this code claims.
 
 ## Layout
 
@@ -25,15 +25,22 @@ Measurements: preprocessing time, query time, shortcuts created, vertices settle
 PROPOSAL.md
 README.md
 requirements.txt
+pyproject.toml
+src/chresearch/     Dijkstra, sequential CH, and SPoCH
+tests/              distance checks against Dijkstra
+results/            tables, figures, and the measured summary
 ```
 
 ## Run
 
 ```bash
 python3 -m pip install -r requirements.txt
+PYTHONPATH=src python3 -m pytest
+PYTHONPATH=src python3 -m chresearch
+PYTHONPATH=src python3 -m chresearch.experiment
 ```
 
-Experiments use generated grids, k-NN graphs, and chains. No download is required. Results are written by the experiment code and are not filled in by hand.
+`python3 -m chresearch` prints one query on the small example graph. `python3 -m chresearch.experiment` rebuilds `results/`. Experiments use generated grids, k-NN graphs, and chains. No download is required. Results are written by the experiment code and are not filled in by hand.
 
 ## References
 
