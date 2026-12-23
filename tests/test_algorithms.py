@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import random
+import time
 
 import pytest
 
+from chresearch import experiment
 from chresearch.classical import build_classical
 from chresearch.generate import directed_chain, example_graph, grid_road, knn_graph
 from chresearch.graph import DiGraph
 from chresearch.search import INF, dijkstra
 from chresearch.spoch import build_spoch
+from chresearch.stress import run as run_stress
 
 
 def _path_weight(graph: DiGraph, path: list[int]) -> float:
@@ -111,3 +114,25 @@ def test_workers_must_be_positive():
     graph = example_graph()
     with pytest.raises(ValueError):
         build_spoch(graph, workers=0)
+
+
+def test_all_pairs_match_dijkstra():
+    checked, mismatches = run_stress(seeds=1)
+    assert checked > 0
+    assert mismatches == 0
+
+
+def test_query_time_excludes_the_dijkstra_check(monkeypatch):
+    graph = example_graph()
+    original = experiment.dijkstra_to
+
+    def slow_dijkstra(*args):
+        time.sleep(0.005)
+        return original(*args)
+
+    monkeypatch.setattr(experiment, "dijkstra_to", slow_dijkstra)
+    _bad, _settled, query_us, _base_settled, base_us = experiment._evaluate(
+        graph, build_spoch(graph), [(0, 4), (0, 3)]
+    )
+    assert base_us >= 5000
+    assert query_us < base_us / 2
