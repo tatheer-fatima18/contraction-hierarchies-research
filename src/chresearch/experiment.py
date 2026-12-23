@@ -19,6 +19,7 @@ import os
 import random
 import statistics
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +35,7 @@ TABLES = ROOT / "results" / "tables"
 FIGURES = ROOT / "results" / "figures"
 QUERY_COUNT = 40
 TIMING_REPEATS = 3
+QUERY_REPEATS = 15
 WORKER_GRID_WIDTHS = (16, 24, 32, 40, 48, 64)
 
 
@@ -88,11 +90,21 @@ def _queries(graph: DiGraph, seed: int) -> list[tuple[int, int]]:
     return [(rng.randrange(graph.n), rng.randrange(graph.n)) for _ in range(QUERY_COUNT)]
 
 
+def _median_query_us(run: Callable[[int, int], object], queries: list[tuple[int, int]]) -> float:
+    """Mean microseconds per query, as the median over repeated passes."""
+    passes: list[float] = []
+    for _ in range(QUERY_REPEATS):
+        started = time.perf_counter()
+        for source, target in queries:
+            run(source, target)
+        passes.append((time.perf_counter() - started) * 1e6 / len(queries))
+    return statistics.median(passes)
+
+
 def _evaluate(graph: DiGraph, hierarchy: ContractionHierarchy, queries: list[tuple[int, int]]) -> tuple[int, float, float, float, float]:
     mismatches = 0
     settled: list[int] = []
     base_settled: list[int] = []
-    started = time.perf_counter()
     for source, target in queries:
         result = hierarchy.query(source, target)
         distance, base = dijkstra_to(graph, source, target)
@@ -101,11 +113,9 @@ def _evaluate(graph: DiGraph, hierarchy: ContractionHierarchy, queries: list[tup
         if distance < INF:
             settled.append(result.settled)
             base_settled.append(base)
-    query_us = (time.perf_counter() - started) * 1e6 / len(queries)
-    started = time.perf_counter()
-    for source, target in queries:
-        dijkstra_to(graph, source, target)
-    base_us = (time.perf_counter() - started) * 1e6 / len(queries)
+    # Timed apart from the correctness check, so neither time includes the other.
+    query_us = _median_query_us(hierarchy.query, queries)
+    base_us = _median_query_us(lambda source, target: dijkstra_to(graph, source, target), queries)
     mean_settled = sum(settled) / len(settled) if settled else 0
     mean_base = sum(base_settled) / len(base_settled) if base_settled else 0
     return mismatches, mean_settled, query_us, mean_base, base_us

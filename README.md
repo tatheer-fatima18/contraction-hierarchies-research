@@ -40,6 +40,7 @@ results/            tables, figures, and the measured summary
 python3 -m pip install -r requirements.txt
 PYTHONPATH=src python3 -m pytest
 PYTHONPATH=src python3 -m chresearch
+PYTHONPATH=src python3 -m chresearch.stress
 PYTHONPATH=src python3 -m chresearch.experiment
 ```
 
@@ -51,9 +52,9 @@ On macOS, a parallel build has to start from a guarded main module, which is how
 
 From `results/summary.md`, every checked distance matched Dijkstra, including every worker count.
 
-On a 24×24 grid, classical contraction used 34,416 witness searches and SPoCH used 2,981. A query settled 188.3 vertices with the classical hierarchy, 65.6 with SPoCH, and 291.4 with Dijkstra.
+On a 24×24 grid, classical contraction used 34,416 witness searches and SPoCH used 2,981. A query settled 188.3 vertices with the classical hierarchy, 65.6 with SPoCH, and 291.4 with Dijkstra. That query took 121.7 μs, 53.5 μs, and 153.1 μs.
 
-The worker sweep uses grids from 16×16 to 64×64 and 1, 2, 4, and 8 processes. Query settled counts stay the same when the worker count changes. Preprocessing time does not. On the 16×16 grid, extra workers stay at or below 0.27× the one-worker time. On the 64×64 grid, 4 workers reach 1.20×, and 8 workers fall back to 1.06×. Process startup and pickling remove the gain on the smaller graphs.
+The worker sweep uses grids from 16×16 to 64×64 and 1, 2, 4, and 8 processes. Query settled counts stay the same when the worker count changes. Preprocessing time does not. On the 16×16 grid, extra workers stay at or below 0.29× the one-worker time. On the 64×64 grid, 4 workers reach 1.24×, and 8 workers fall back to 1.09×. Process startup and pickling remove the gain on the smaller graphs.
 
 Figures:
 
@@ -61,6 +62,11 @@ Figures:
 - `results/figures/knn_search_ratio.png` — how the search reduction scales with degree
 - `results/figures/grid_rank.png` — contraction rank on an 8×8 grid, with one unpacked route drawn on top
 - `results/figures/worker_speedup.png` — preprocessing time and speedup against worker count
+
+## Python skills profile
+
+- HackerRank Python (Basic) certificate: https://www.hackerrank.com/certificates/1603c78cdbb2
+- HackerRank Problem Solving (Basic) certificate: https://www.hackerrank.com/certificates/25b8c92990f9
 
 ## References
 
