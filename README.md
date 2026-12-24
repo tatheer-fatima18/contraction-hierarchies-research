@@ -42,6 +42,7 @@ PYTHONPATH=src python3 -m pytest
 PYTHONPATH=src python3 -m chresearch
 PYTHONPATH=src python3 -m chresearch.stress
 PYTHONPATH=src python3 -m chresearch.experiment
+PYTHONPATH=src python3 -m chresearch.overhead
 ```
 
 `python3 -m chresearch` prints one query on the small example graph. `python3 -m chresearch.experiment` rebuilds `results/`, including `results/tables/workers.csv` and `results/figures/worker_speedup.png`. Experiments use generated grids, k-NN graphs, and chains. No download is required. Results are written by the experiment code and are not filled in by hand.
@@ -55,6 +56,8 @@ From `results/summary.md`, every checked distance matched Dijkstra, including ev
 On a 24×24 grid, classical contraction used 34,416 witness searches and SPoCH used 2,981. A query settled 188.3 vertices with the classical hierarchy, 65.6 with SPoCH, and 291.4 with Dijkstra. That query took 121.7 μs, 53.5 μs, and 153.1 μs.
 
 The worker sweep uses grids from 16×16 to 64×64 and 1, 2, 4, and 8 processes. Query settled counts stay the same when the worker count changes. Preprocessing time does not. On the 16×16 grid, extra workers stay at or below 0.29× the one-worker time. On the 64×64 grid, 4 workers reach 1.24×, and 8 workers fall back to 1.09×. Process startup and pickling remove the gain on the smaller graphs.
+
+`python3 -m chresearch.overhead` measures why, and writes `results/tables/overhead.csv`. About a third of a build is not witness search, so 4 workers could reach at most about 2× on the 64×64 grid. Starting the pool and copying the graph to the workers take up much of the rest.
 
 Figures:
 
