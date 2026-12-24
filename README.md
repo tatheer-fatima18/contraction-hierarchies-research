@@ -68,6 +68,10 @@ Figures:
 - HackerRank Python (Basic) certificate: https://www.hackerrank.com/certificates/1603c78cdbb2
 - HackerRank Problem Solving (Basic) certificate: https://www.hackerrank.com/certificates/25b8c92990f9
 
+## Use of AI tools
+
+Grok Build and Claude helped with coding. Claude also helped with testing and documentation.
+
 ## References
 
 - Wan et al., ICS 2025. https://doi.org/10.1145/3721145.3725744
