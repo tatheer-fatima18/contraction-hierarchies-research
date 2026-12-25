@@ -23,8 +23,9 @@ one search per source in the batched local-search step.
 
 Search ratio is classical witness searches divided by SPoCH witness searches.
 Settled columns are the mean over the reachable pairs among 40 random s-t queries.
-Chain graphs are a control: each vertex has one in-neighbor, so batching
-has nothing to merge and the search counts match. Query work on a chain
+Chains are numbered from end to end and their scores tie, so SPoCH contracts
+one vertex per round and the search counts match. `chresearch.chains` repeats
+them with shuffled numbers. Query work on a chain
 stays about the same as Dijkstra, because that hierarchy adds no shortcuts.
 
 ## Worker sweep
