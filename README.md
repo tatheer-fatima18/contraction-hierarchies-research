@@ -43,6 +43,7 @@ PYTHONPATH=src python3 -m chresearch
 PYTHONPATH=src python3 -m chresearch.stress
 PYTHONPATH=src python3 -m chresearch.experiment
 PYTHONPATH=src python3 -m chresearch.overhead
+PYTHONPATH=src python3 -m chresearch.chains
 ```
 
 `python3 -m chresearch` prints one query on the small example graph. `python3 -m chresearch.experiment` rebuilds `results/`, including `results/tables/workers.csv` and `results/figures/worker_speedup.png`. Experiments use generated grids, k-NN graphs, and chains. No download is required. Results are written by the experiment code and are not filled in by hand.
@@ -58,6 +59,8 @@ On a 24×24 grid, classical contraction used 34,416 witness searches and SPoCH u
 The worker sweep uses grids from 16×16 to 64×64 and 1, 2, 4, and 8 processes. Query settled counts stay the same when the worker count changes. Preprocessing time does not. On the 16×16 grid, extra workers stay at or below 0.29× the one-worker time. On the 64×64 grid, 4 workers reach 1.24×, and 8 workers fall back to 1.09×. Process startup and pickling remove the gain on the smaller graphs.
 
 `python3 -m chresearch.overhead` measures why, and writes `results/tables/overhead.csv`. About a third of a build is not witness search, so 4 workers could reach at most about 2× on the 64×64 grid. Starting the pool and copying the graph to the workers take up much of the rest.
+
+`python3 -m chresearch.chains` explains why SPoCH is slow on chains, and writes `results/tables/chains.csv`. A chain numbered from end to end has tied scores, so SPoCH removes one vertex per round: 160 rounds for 160 vertices. With shuffled numbers the same chain takes 13 rounds.
 
 Figures:
 
